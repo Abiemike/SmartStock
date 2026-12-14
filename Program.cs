@@ -14,9 +14,13 @@ builder.Services.AddAuthentication("ApiKey")
         _ => { });
 builder.Services.AddAuthorization(options =>
 {
-    options.FallbackPolicy = new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder()
-        .RequireAuthenticatedUser()
-        .Build();
+    if (!builder.Environment.IsDevelopment())
+    {
+        options.FallbackPolicy =
+            new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder()
+                .RequireAuthenticatedUser()
+                .Build();
+    }
 });
 
 builder.Services.AddDbContext<SmartStockDbContext>(options =>

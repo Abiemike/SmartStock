@@ -9,30 +9,24 @@ SmartStock is an ASP.NET Core Web API for inventory and warehouse management, ba
 - Stock reservations and release
 - Stock, low-stock, and transaction reports
 - Audit logs for database entity changes
-- API-key authentication for protected endpoints
+- API-key authentication enforced outside the Development environment
 - EF Core migrations and OpenAPI documentation
 
 ## Run locally
 
 1. Configure the `DefaultConnection` connection string in `appsettings.json`.
-2. Set an API key in .NET user secrets:
-
-   ```powershell
-   dotnet user-secrets set "ApiKey" "<your-secure-api-key>"
-   ```
-
-3. Apply database migrations and run the API:
+2. Apply database migrations and run the API:
 
    ```powershell
    dotnet ef database update
-   dotnet run
+   dotnet run --launch-profile http
    ```
 
-For production, provide `ApiKey` through environment variables or a secret store. Do not commit credentials.
+The Development environment does not require an API key. For other environments, configure `ApiKey` through environment variables or a secret store, and send it in the `X-API-Key` header. Never commit credentials.
 
 ## API endpoints
 
-Protected endpoints require the `X-API-Key` request header.
+Endpoints require the `X-API-Key` request header outside Development. Local Development requests can omit it.
 
 | Area | Endpoints |
 | --- | --- |
