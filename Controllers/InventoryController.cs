@@ -1,8 +1,5 @@
 ﻿using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using SmartStock.Data;
 using SmartStock.Entities;
-using SmartStock.Enums;
 using SmartStock.Requests;
 
 namespace SmartStock.Controllers;
@@ -11,55 +8,155 @@ namespace SmartStock.Controllers;
 [Route("api/[controller]")]
 public class InventoryController : ControllerBase
 {
-    private readonly SmartStockDbContext _context;
+    private readonly IInventoryService _inventoryService;
 
-    public InventoryController(
-        SmartStockDbContext context)
+    public InventoryController(IInventoryService inventoryService)
     {
-        _context = context;
+        _inventoryService = inventoryService;
     }
 
     [HttpPost("receive")]
     public async Task<IActionResult> ReceiveStock(
-        ReceiveStockRequest request)
+        ReceiveStockRequest request,
+        CancellationToken cancellationToken = default)
     {
-        var balance =
-            await _context.InventoryBalances
-                .FirstOrDefaultAsync(x =>
-                    x.ProductId == request.ProductId &&
-                    x.WarehouseId == request.WarehouseId);
+        return await ExecuteStockOperationAsync(() =>
+            _inventoryService.ReceiveStockAsync(
+                request.ProductId,
+                request.WarehouseId,
+                request.Quantity));
+    }
 
-        if (balance == null)
+    [HttpPost("issue")]
+    public async Task<IActionResult> IssueStock(
+        IssueStockRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        return await ExecuteStockOperationAsync(() =>
+            _inventoryService.IssueStockAsync(
+                request.ProductId,
+                request.WarehouseId,
+                request.Quantity));
+    }
+
+    [HttpPost("adjust")]
+    public async Task<IActionResult> AdjustStock(
+        AdjustStockRequest request)
+    {
+        return await ExecuteStockOperationAsync(() =>
+            _inventoryService.AdjustStockAsync(
+                request.ProductId,
+                request.WarehouseId,
+                request.Adjustment,
+                request.Reason));
+    }
+
+    [HttpPost("transfer")]
+    public async Task<IActionResult> TransferStock(
+        TransferStockRequest request)
+    {
+        try
         {
-            balance = new InventoryBalance
-            {
-                Id = Guid.NewGuid(),
-                ProductId = request.ProductId,
-                WarehouseId = request.WarehouseId,
-                QuantityOnHand = 0,
-                QuantityReserved = 0,
-                LastUpdatedAt = DateTime.UtcNow
-            };
-
-            _context.InventoryBalances.Add(balance);
+            await _inventoryService.TransferStockAsync(
+                request.ProductId,
+                request.SourceWarehouseId,
+                request.DestinationWarehouseId,
+                request.Quantity,
+                request.Reference);
+            return Ok(new { message = "Stock transferred successfully." });
         }
+        catch (Exception exception) when (
+            exception is ArgumentOutOfRangeException ||
+            exception is ArgumentException)
+        {
+            return BadRequest(new ProblemDetails { Title = "Invalid transfer", Detail = exception.Message });
+        }
+        catch (InventoryItemNotFoundException exception)
+        {
+            return NotFound(new ProblemDetails { Title = "Product or warehouse not found", Detail = exception.Message });
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(new ProblemDetails { Title = "Transfer could not be completed", Detail = exception.Message });
+        }
+    }
 
-        balance.QuantityOnHand += request.Quantity;
-        balance.LastUpdatedAt = DateTime.UtcNow;
+    [HttpPost("reserve")]
+    public async Task<IActionResult> ReserveStock(
+        ReserveStockRequest request)
+    {
+        try
+        {
+            var reservation = await _inventoryService.ReserveStockAsync(
+                request.ProductId,
+                request.WarehouseId,
+                request.Quantity,
+                request.Reference,
+                request.ExpiresAt);
+            return StatusCode(StatusCodes.Status201Created, reservation);
+        }
+        catch (ArgumentOutOfRangeException exception)
+        {
+            return BadRequest(new ProblemDetails { Title = "Invalid reservation", Detail = exception.Message });
+        }
+        catch (InventoryItemNotFoundException exception)
+        {
+            return NotFound(new ProblemDetails { Title = "Product or warehouse not found", Detail = exception.Message });
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(new ProblemDetails { Title = "Reservation could not be completed", Detail = exception.Message });
+        }
+    }
 
-        _context.InventoryTransactions.Add(
-            new InventoryTransaction
+    [HttpPost("reservations/{reservationId:guid}/release")]
+    public async Task<IActionResult> ReleaseReservation(Guid reservationId)
+    {
+        try
+        {
+            await _inventoryService.ReleaseReservationAsync(reservationId);
+            return Ok(new { message = "Reservation released successfully." });
+        }
+        catch (InventoryItemNotFoundException exception)
+        {
+            return NotFound(new ProblemDetails { Title = "Reservation not found", Detail = exception.Message });
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(new ProblemDetails { Title = "Reservation could not be released", Detail = exception.Message });
+        }
+    }
+
+    private async Task<IActionResult> ExecuteStockOperationAsync(
+        Func<Task<InventoryBalance>> operation)
+    {
+        try
+        {
+            return Ok(await operation());
+        }
+        catch (ArgumentOutOfRangeException exception)
+        {
+            return BadRequest(new ProblemDetails
             {
-                Id = Guid.NewGuid(),
-                ProductId = request.ProductId,
-                WarehouseId = request.WarehouseId,
-                Quantity = request.Quantity,
-                TransactionDate = DateTime.UtcNow,
-                Type = InventoryTransactionType.Receipt
+                Title = "Invalid stock quantity",
+                Detail = exception.Message
             });
-
-        await _context.SaveChangesAsync();
-
-        return Ok(balance);
+        }
+        catch (InventoryItemNotFoundException exception)
+        {
+            return NotFound(new ProblemDetails
+            {
+                Title = "Product or warehouse not found",
+                Detail = exception.Message
+            });
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Stock operation could not be completed",
+                Detail = exception.Message
+            });
+        }
     }
 }

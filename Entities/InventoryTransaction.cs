@@ -12,4 +12,7 @@ public class InventoryTransaction
     public decimal Quantity { get; set; }
 
     public DateTime TransactionDate { get; set; }
+    public Guid? SourceWarehouseId { get; set; }
+    public Guid? DestinationWarehouseId { get; set; }
+    public string? Reference { get; set; }
 }
