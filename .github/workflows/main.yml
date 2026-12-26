@@ -3,7 +3,6 @@ name: SmartStock .NET CI
 on:
   push:
     branches: [main]
-
   pull_request:
     branches: [main]
 
@@ -15,16 +14,29 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup .NET 9
+      - name: Setup .NET 10
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '9.0.x'
+          dotnet-version: '10.0.x'
 
       - name: Restore dependencies
-        run: dotnet restore SmartStock.csproj
+        run: dotnet restore
 
-      - name: Build application
-        run: dotnet build SmartStock.csproj --no-restore --configuration Release
+      - name: Build solution
+        run: dotnet build --no-restore --configuration Release
 
       - name: Run automated tests
-        run: dotnet test SmartStock.csproj --no-build --configuration Release
+        run: |
+          dotnet test SmartStock.Tests/SmartStock.Tests.csproj \
+            --no-build \
+            --configuration Release \
+            --logger "trx;LogFileName=test-results.trx" \
+            --collect:"XPlat Code Coverage" \
+            --results-directory ./TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: ./TestResults
